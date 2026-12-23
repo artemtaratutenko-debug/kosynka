@@ -32,7 +32,6 @@ button:disabled{opacity:.4;cursor:default}
 <main>
 <header>
 <button id="new">Нова гра</button><button id="again">Ця ж роздача</button><button id="undo">Скасувати</button><button id="help">Підказка</button><button id="auto">Зібрати все</button>
-<select id="mode" aria-label="Складність"><option value="1">По 1 карті</option><option value="3">По 3 карти</option></select>
 <div id="info"></div>
 </header>
 <p id="msg" aria-live="polite"></p>
@@ -261,7 +260,6 @@ $('help').onclick=()=>{
   if(h||P.s.length+P.w.length) marks.forEach(m=>m.classList.add('hint'));
 };
 $('auto').onclick=()=>{if(!busy)auto();};
-$('mode').onchange=e=>{draw=+e.target.value;start();};
 setInterval(()=>{if(moves&&!won){time++;info();}},1000);
 start();
 </script>
