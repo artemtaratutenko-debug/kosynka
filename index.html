@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Косинка</title>
+<meta name="claude:search" content="Пасьянс «Косинка» (Klondike solitaire) у браузері. Перетягування або клік по картах, підказки, скасування ходів, роздача по 1 чи 3 карти та статистика перемог.">
+<style>
+:root{--bg:#23465c;--ink:#eef4f6;--card:#fffdf8;--red:#c4303f;--black:#1d2433;--hint:#ffcf3f;--w:min(12.4vw,92px);--h:calc(var(--w)*1.42);--g:calc(var(--w)*.13);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#132935;--card:#eceae4}}
+:root[data-theme=dark]{--bg:#132935;--card:#eceae4}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+main{width:calc(var(--w)*7 + var(--g)*6);margin:0 auto;padding:10px 0 40px}
+header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px}
+button,select{font:inherit;color:var(--ink);background:#ffffff1c;border:0;border-radius:6px;padding:7px 11px;cursor:pointer}
+option{color:#000}
+button:disabled{opacity:.4;cursor:default}
+#info{width:100%;display:flex;gap:18px;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:repeat(7,var(--w));gap:var(--g);margin-bottom:calc(var(--g)*2)}
+.pile{position:relative;height:var(--h);border-radius:8px;box-shadow:inset 0 0 0 2px #ffffff30}
+.card{position:absolute;width:var(--w);height:var(--h);box-sizing:border-box;border-radius:8px;background:var(--card);color:var(--black);border:1px solid #0004;touch-action:none;cursor:grab;font:700 calc(var(--w)*.29)/1 Georgia,serif;padding:calc(var(--w)*.05)}
+.card i{font-style:normal;font-weight:400;font-size:1.35em;line-height:.7;margin-left:.05em}
+.card.red{color:var(--red)}
+.card b{position:absolute;right:5%;bottom:3%;font-size:2.8em;font-weight:400}
+.card.down{background:repeating-linear-gradient(45deg,#c4303f 0 5px,#a52634 5px 10px);border:3px solid var(--card)}
+.card.drag{z-index:99;box-shadow:0 10px 22px #0007;pointer-events:none}
+.hint{outline:3px solid var(--hint);outline-offset:1px}
+#msg{min-height:20px;margin:0 0 8px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<button id="new">Нова гра</button><button id="again">Ця ж роздача</button><button id="undo">Скасувати</button><button id="help">Підказка</button><button id="auto">Зібрати все</button>
+<select id="mode" aria-label="Складність"><option value="1">По 1 карті</option><option value="3">По 3 карти</option></select>
+<div id="info"></div>
+</header>
+<p id="msg" aria-live="polite"></p>
+<div class="row" id="top"></div>
+<div class="row" id="tab"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),SUIT=['♠','♥','♣','♦'],RANK=['A',2,3,4,5,6,7,8,9,10,'J','Q','K'];
+let P,hist,deal,score,moves,time,draw=1,won,busy,drag;
+const red=c=>c.s%2, top1=id=>P[id][P[id].length-1];
+const T=[0,1,2,3,4,5,6].map(i=>'t'+i),F=[0,1,2,3].map(i=>'f'+i);
+
+for(const id of ['s','w','',...F]) $('top').insertAdjacentHTML('beforeend',id?`<div class="pile" data-p="${id}"></div>`:'<div></div>');
+for(const id of T) $('tab').insertAdjacentHTML('beforeend',`<div class="pile" data-p="${id}"></div>`);
+const el=id=>document.querySelector(`[data-p="${id}"]`);
+
+/*solver*/
+// Шукає розв'язок для роздачі. true: знайдено; false: не знайдено за відведену кількість кроків
+function solvable(deal,draw,limit=15000){
+  const S=c=>c/13|0,R=c=>c%13,seen=new Set();
+  let k=0,nodes=0;
+  const t=[0,1,2,3,4,5,6].map(i=>({d:i,c:deal.slice(k,k+=i+1)}));
+  function go(t,f,talon,w){
+    if(t.every(p=>!p.d)&&(draw==1||!talon.length)) return true;
+    const key=f.join()+'|'+t.map(p=>p.d+':'+p.c).sort().join(';')+'|'+talon+'|'+w;
+    if(seen.has(key)||++nodes>limit) return false;
+    seen.add(key);
+    const up=c=>f[S(c)]==R(c);
+    const on=(c,p)=>{const x=p.c[p.c.length-1];return x===undefined?R(c)==12:S(x)%2!=S(c)%2&&R(c)==R(x)-1;};
+    const safe=c=>up(c)&&R(c)<=Math.min(f[(S(c)+1)%2],f[(S(c)+1)%2+2])+1;
+    const moves=[];
+    const add=(pri,from,i,to)=>moves.push({pri,from,i,to});
+    t.forEach((p,a)=>{
+      if(!p.c.length) return;
+      const top=p.c[p.c.length-1];
+      if(up(top)) add(safe(top)?9:7,a,p.c.length-1,-1);
+      for(let i=p.d;i<p.c.length;i++){
+        const useful=i==p.d?p.d>0||R(p.c[i])!=12:up(p.c[i-1]);
+        if(!useful) continue;
+        const b=t.findIndex((q,j)=>j!=a&&on(p.c[i],q));
+        if(b>=0) add(i==p.d?5+p.d/10:2,a,i,b);
+      }
+    });
+    const tried=new Set();
+    let n=w,wraps=0;
+    while(talon.length){
+      if(n>0&&!tried.has(n)){
+        tried.add(n);
+        const c=talon[n-1];
+        if(up(c)) add(draw==1&&safe(c)?8:4,'w',n,-1);
+        const b=t.findIndex(q=>on(c,q));
+        if(b>=0) add(3,'w',n,b);
+      }
+      if(n<talon.length) n=Math.min(n+draw,talon.length);
+      else if(++wraps<2) n=0;
+      else break;
+    }
+    moves.sort((x,y)=>y.pri-x.pri);
+    if(moves[0]&&moves[0].pri>=8) moves.length=1;
+    for(const m of moves){
+      const nt=t.map(p=>({d:p.d,c:p.c.slice()})),nf=f.slice();
+      let tal=talon,nw=w,cards;
+      if(m.from==='w'){
+        cards=[talon[m.i-1]];tal=talon.slice();tal.splice(m.i-1,1);nw=m.i-1;
+      }else{
+        const p=nt[m.from];cards=p.c.splice(m.i);
+        if(p.d&&p.d==p.c.length) p.d--;
+      }
+      if(m.to<0) nf[S(cards[0])]++; else nt[m.to].c.push(...cards);
+      if(go(nt,nf,tal,nw)) return true;
+      if(nodes>limit) break;
+    }
+    return false;
+  }
+  return go(t,[0,0,0,0],deal.slice(28).reverse(),0);
+}
+/*end*/
+function shuffle(){
+  const d=[...Array(52)].map((_,i)=>i);
+  for(let i=51;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]];}
+  return d;
+}
+let job=0;
+function start(same){
+  const id=++job;
+  if(same) return setup();
+  busy=true;moves=0;
+  $('msg').textContent='Перевіряю роздачу…';
+  const attempt=()=>{
+    if(id!=job) return;
+    const d=shuffle();
+    if(solvable(d,draw)){deal=d;setup();}else setTimeout(attempt);
+  };
+  setTimeout(attempt,30);
+}
+function setup(){
+  const d=deal.map(n=>({s:n/13|0,r:n%13,u:false}));
+  P={s:[],w:[]};F.forEach(f=>P[f]=[]);
+  T.forEach((t,i)=>{P[t]=d.splice(0,i+1);P[t][i].u=true;});
+  P.s=d;hist=[];score=moves=time=0;won=busy=false;$('msg').textContent='✓ Перевірено: цю роздачу можна зібрати.';render();
+}
+function save(){hist.push(JSON.stringify([P,score]));moves++;}
+function fits(c,to,n){
+  const t=top1(to);
+  if(to[0]=='f') return n==1&&(t?t.s==c.s&&c.r==t.r+1:c.r==0);
+  if(to[0]=='t') return t?t.u&&red(t)!=red(c)&&c.r==t.r-1:c.r==12;
+  return false;
+}
+function move(from,i,to){
+  save();
+  P[to].push(...P[from].splice(i));
+  if(to[0]=='f') score+=10;
+  else if(from=='w') score+=5;
+  else if(from[0]=='f') score=Math.max(0,score-15);
+  const t=top1(from);
+  if(from[0]=='t'&&t&&!t.u){t.u=true;score+=5;}
+  render();check();
+}
+function deck(){
+  if(!P.s.length&&!P.w.length) return;
+  save();
+  if(P.s.length) P.w.push(...P.s.splice(-draw).reverse().map(c=>(c.u=true,c)));
+  else{P.s=P.w.reverse().map(c=>(c.u=false,c));P.w=[];if(draw==1)score=Math.max(0,score-100);}
+  render();
+}
+function target(from,i){
+  const c=P[from][i],n=P[from].length-i;
+  return [...F,...T].find(to=>to!=from&&!(from[0]=='f'&&to[0]=='f')&&fits(c,to,n));
+}
+function hint(){
+  const list=[];
+  for(const from of ['w',...T]){
+    const p=P[from];
+    p.forEach((c,i)=>{
+      if(!c.u||(from=='w'&&i<p.length-1)) return;
+      const to=target(from,i);if(!to) return;
+      // пропускаємо переміщення, які нічого не дають
+      if(from[0]=='t'&&to[0]=='t'&&((i==0&&!P[to].length)||(i>0&&p[i-1].u))) return;
+      list.push({from,i,to,w:to[0]=='f'?3:from[0]=='t'?2:1});
+    });
+  }
+  return list.sort((a,b)=>b.w-a.w)[0];
+}
+function render(){
+  for(const id in P){
+    const box=el(id);box.innerHTML='';
+    let y=0;
+    P[id].forEach((c,i)=>{
+      const d=document.createElement('div');
+      d.className='card'+(c.u?(red(c)?' red':''):' down');
+      d.dataset.i=i;
+      if(c.u) d.innerHTML=`${RANK[c.r]}<i>${SUIT[c.s]}</i><b>${SUIT[c.s]}</b>`;
+      d.style.top=`calc(var(--h)*${y})`;
+      if(id[0]=='t') y+=c.u?.29:.11;
+      if(id=='w'&&draw==3) d.style.left=`calc(var(--w)*${Math.max(0,i-Math.max(0,P.w.length-3))*.22})`;
+      box.append(d);
+    });
+    if(id[0]=='t') box.style.height=`calc(var(--h)*${1+y})`;
+    if(id[0]=='f'&&!P[id].length) box.innerHTML='<div style="text-align:center;font-size:calc(var(--w)*.4);opacity:.4;line-height:var(--h)">A</div>';
+  }
+  $('undo').disabled=!hist.length||won;
+  $('auto').disabled=won||P.s.length+P.w.length>0||T.some(t=>P[t].some(c=>!c.u));
+  info();
+}
+function stats(){try{return JSON.parse(localStorage.kosynka)||{}}catch{return{}}}
+function info(){
+  const s=stats()[draw];
+  $('info').innerHTML=`<span>Рахунок: ${score}</span><span>Ходи: ${moves}</span><span>${clock(time)}</span>${s?`<span>Перемог: ${s.n}, рекорд ${clock(s.best)}</span>`:''}`;
+}
+const clock=t=>(t/60|0)+':'+String(t%60).padStart(2,'0');
+function check(){
+  if(won||F.some(f=>P[f].length<13)) return;
+  won=true;busy=false;
+  const all=stats(),s=all[draw]||{n:0,best:time};
+  all[draw]={n:s.n+1,best:Math.min(s.best,time)};
+  try{localStorage.kosynka=JSON.stringify(all)}catch{}
+  $('msg').textContent=`🎉 Перемога! Час ${clock(time)}, рахунок ${score}.`;render();
+}
+function auto(){
+  if(won){busy=false;return;}
+  for(const t of T){
+    const c=top1(t),to=c&&F.find(f=>fits(c,f,1));
+    if(to){busy=true;move(t,P[t].length-1,to);if(!won)setTimeout(()=>busy&&auto(),90);return;}
+  }
+  busy=false;
+}
+addEventListener('pointerdown',e=>{
+  const box=e.target.closest('.pile');
+  if(!box||busy||won||drag||e.button) return;
+  const id=box.dataset.p;
+  if(id=='s') return deck();
+  const card=e.target.closest('.card');if(!card) return;
+  const i=+card.dataset.i;
+  if(!P[id][i].u||(id=='w'&&i<P.w.length-1)) return;
+  drag={id,i,pid:e.pointerId,x:e.clientX,y:e.clientY,els:[...box.children].slice(i),on:false};
+});
+addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!=drag.pid) return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.on&&Math.hypot(dx,dy)<6) return;
+  drag.on=true;
+  drag.els.forEach(c=>{c.classList.add('drag');c.style.transform=`translate(${dx}px,${dy}px)`;});
+});
+addEventListener('pointerup',e=>{
+  if(!drag||e.pointerId!=drag.pid) return;
+  const {id,i,on}=drag;drag=null;
+  let to;
+  if(on){
+    to=document.elementFromPoint(e.clientX,e.clientY)?.closest('.pile')?.dataset.p;
+    if(to&&to!=id&&fits(P[id][i],to,P[id].length-i)) return move(id,i,to);
+    return render();
+  }
+  to=target(id,i);
+  if(to) move(id,i,to);
+});
+addEventListener('pointercancel',()=>{drag=null;render();});
+$('new').onclick=()=>start();
+$('again').onclick=()=>{if(deal)start(true);};
+$('undo').onclick=()=>{if(busy||won||!hist.length)return;[P,score]=JSON.parse(hist.pop());moves++;$('msg').textContent='';render();};
+$('help').onclick=()=>{
+  if(won||busy) return;
+  render();
+  const h=hint();
+  $('msg').textContent=h?'':P.s.length+P.w.length?'Спробуйте відкрити карту з колоди.':'Корисних ходів не видно. Скасуйте кілька кроків або почніть знову.';
+  const marks=h?[el(h.from).children[h.i],top1(h.to)?el(h.to).lastChild:el(h.to)]:[el('s')];
+  if(h||P.s.length+P.w.length) marks.forEach(m=>m.classList.add('hint'));
+};
+$('auto').onclick=()=>{if(!busy)auto();};
+$('mode').onchange=e=>{draw=+e.target.value;start();};
+setInterval(()=>{if(moves&&!won){time++;info();}},1000);
+start();
+</script>
+</body>
+</html>
