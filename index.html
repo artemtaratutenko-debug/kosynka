@@ -40,7 +40,7 @@ button:disabled{opacity:.4;cursor:default}
 </main>
 <script>
 const $=id=>document.getElementById(id),SUIT=['♠','♥','♣','♦'],RANK=['A',2,3,4,5,6,7,8,9,10,'J','Q','K'];
-let P,hist,deal,score,moves,time,draw=1,won,busy,drag;
+let P,hist,deal,score,moves,time,draw=3,won,busy,drag;
 const red=c=>c.s%2, top1=id=>P[id][P[id].length-1];
 const T=[0,1,2,3,4,5,6].map(i=>'t'+i),F=[0,1,2,3].map(i=>'f'+i);
 
@@ -186,7 +186,7 @@ function render(){
       if(c.u) d.innerHTML=`${RANK[c.r]}<i>${SUIT[c.s]}</i><b>${SUIT[c.s]}</b>`;
       d.style.top=`calc(var(--h)*${y})`;
       if(id[0]=='t') y+=c.u?.29:.11;
-      if(id=='w'&&draw==3) d.style.left=`calc(var(--w)*${Math.max(0,i-Math.max(0,P.w.length-3))*.22})`;
+      if(id=='w'&&draw==3) d.style.left=`calc(var(--w)*${Math.max(0,i-Math.max(0,P.w.length-3))*.5})`;
       box.append(d);
     });
     if(id[0]=='t') box.style.height=`calc(var(--h)*${1+y})`;
